@@ -152,10 +152,10 @@ scheduler_events = {
    # 	"all": [
    # 		"vbint.tasks.all"
    # 	],
-   # 	"daily": [
-   # 		"vbint.tasks.daily"
+   # 	"hourly": [
+   # 		"vbint.tasks.hourly"
    # 	],
-   "hourly": [
+   "daily": [
      "vbint.vbint.overtime_monthly_submission.submit_monthly_overtime"
    ],
    # 	"weekly": [

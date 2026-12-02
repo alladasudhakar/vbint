@@ -1,5 +1,5 @@
 import frappe
-from datetime import datetime
+from datetime import datetime, timedelta
 from frappe.utils import now_datetime
 
 
@@ -67,19 +67,54 @@ def submit_monthly_overtime():
    # if now_datetime().day != 25:
    #     return
    # now_datetime().month
+   try:
+      log.info("\n\n **** submit_monthly_overtime() called " +
+               str(now_datetime().month) + " **** \n\n")
 
-   log.info("\n\n **** submit_monthly_overtime() called " +
-            str(now_datetime().month) + " **** \n\n")
+      # n = 12
+      # for i in range(1, n + 1):
+      #   dates = getDates(datetime(2026,i,8))
+      #   log.info("testing dates = " + str(dates))
+      curDt = now_datetime()
+      log.info("curDt = " + str(curDt))
+      dates = getDates(curDt)
+      cur_date = curDt.date()
+      cur_time = curDt.time()
+      log.info("current month date = " + str(cur_date))
+      log.info("current month dates = " + str(dates))
+      log.info("current month payroll date = " + str(dates[2]))
 
-   n = 12
-   for i in range(1, n + 1):
-      dates = getDates(datetime(2026,i,8))
-      log.info("testing dates = " + str(dates))
+      d1 = datetime.strptime(dates[2], "%Y-%m-%d")
+      d2 = datetime.strptime(str(cur_date), "%Y-%m-%d")
+      delta = d2 - d1
+      log.info("date diff = " + str(delta.days))
+      log.info("cur_time.hour = " + str(cur_time.hour))
 
-   dates = getDates(now_datetime())
+      if cur_time.hour in [14]:  # and 2 <= delta.days <= 5:
+         # scheduled job manual execution to run last month
+         # overtime records
+         log.info("submit_monthly_overtime scheduled job **manual** execution")
+         lastMonth = curDt - timedelta(days=20)
+         log.info("lastMonth = " + str(lastMonth))
+         lmDates = getDates(lastMonth)
+         log.info("last month date = " + str(lastMonth.date()))
+         log.info("last month dates = " + str(lmDates))
+         log.info("last month payroll date = " + str(lmDates[2]))
+         createOvertimeRecords(lmDates)
+      elif delta.days == 2 or cur_time.hour in [16]:
+         log.info("submit_monthly_overtime scheduled job execution " +
+                  str(delta.days == 2) + " -- " + str(cur_time.hour in [16]))
+         createOvertimeRecords(dates)
+      else:
+         log.info("else: ---- not creating Vbond Overtime record ----")
+   except Exception:
+      frappe.log_error(title="Error in overtime_monthly_submission")
+
+
+def createOvertimeRecords(dates: list):
+   log.info("creating Vbond Overtime")
    log.info("fetching overtime records between dates = " +
             dates[0] + " , " + dates[1])
-   # Fetch all draft overtime logs
    records = frappe.get_all(
       "Employee Overtime Tool",
       filters=[
@@ -127,34 +162,3 @@ def submit_monthly_overtime():
          )
          doc.insert()
          log.info("Vbond Overtime document created")
-
-   '''
-   log.info("creating Vbond Overtime document")
-   doc = frappe.get_doc(
-      {
-         "doctype": "Vbond Overtime",
-         "employee": 'VPIPL0007',
-         "payroll_date": '2026-08-25',
-         "working_days": 30,
-         "overtime_days": 1.5
-      }
-   )
-   doc.insert()
-   log.info("Vbond Overtime document created")
-   '''
-   """
-   draft_overtime_logs = frappe.get_all(
-       "Overtime Request",
-       filters={"docstatus": 0, "status": "Draft"},
-       fields=["name"]
-   )
-
-   for log in draft_overtime_logs:
-      try:
-         doc = frappe.get_doc("Overtime Request", log.name)
-         doc.status = "Submitted"
-         doc.submit()  # Changes docstatus to 1
-      except Exception as e:
-         frappe.log_error(
-            f"Failed to submit {log.name}: {str(e)}", "Monthly Overtime Cron Error")
-   """

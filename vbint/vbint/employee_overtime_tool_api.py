@@ -15,7 +15,7 @@ def get_employees_for_tool(date, company, department=None, shift=None):
    log.info("get_employees_for_tool() filters = " + str(filters))
    try:
       employees = frappe.get_all(
-         "Employee", fields=["name", "employee_name"],
+         "Employee", fields=["name", "employee_name", "department"],
          filters=filters, order_by="employee_name asc"
       )
 
@@ -112,7 +112,7 @@ def create_overtime_record(date, company, rows):
       return "Failure"
 
    new_doc = frappe.new_doc("Employee Overtime Tool")
-   new_doc.date = date
+   new_doc.ot_date = date
    new_doc.company = company
 
    # Iterate and append rows to the child table fieldname
@@ -121,6 +121,8 @@ def create_overtime_record(date, company, rows):
       row = new_doc.append("employees", {})
       row.employee = emp.get("employee")
       row.employee_name = emp.get("employee_name")
+      row.department = emp.get("department")
+      row.shift = emp.get("shift")
       row.othours = emp.get("othours")
       
    new_doc.insert()
@@ -140,12 +142,15 @@ def update_overtime_record(name, date, company, rows):
       frappe.db.delete("Employee Overtime Tool Item", {"parent": name})
       # Iterate and append rows to the child table fieldname
       for emp in records:
-         log.info("emp = " + str(emp))
+         #log.info("emp = " + str(emp))
          row = ex_doc.append("employees", {})
          row.employee = emp.get("employee")
          row.employee_name = emp.get("employee_name")
+         row.department = emp.get("department")
+         row.shift = emp.get("shift")
          row.othours = emp.get("othours")
       ex_doc.save()
+      frappe.db.commit()
       return "Success"
    except Exception as ex:
       log.error("error", ex)

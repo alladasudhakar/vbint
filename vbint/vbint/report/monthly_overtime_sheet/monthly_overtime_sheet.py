@@ -20,10 +20,7 @@ from frappe.utils import add_days, cint, cstr, formatdate, getdate
 from frappe.utils.nestedset import get_descendants_of
 
 from hrms.utils import date_diff, get_date_range
-from hrms.utils.holiday_list import (
-    fill_employee_holiday_list_date_gaps_with_company_holiday_list,
-    get_assigned_holiday_lists_to_employee_and_company,
-)
+from hrms.utils.holiday_list import get_holiday_list_ranges_for_employees, get_holidays_in_ranges_map
 
 Filters = frappe._dict
 
@@ -46,7 +43,11 @@ day_abbr = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 def execute(filters: Filters | None = None) -> tuple:
    filters = frappe._dict(filters or {})
-
+   try:
+      hrms_version = frappe.get_attr("hrms.__version__")
+      print(f"HRMS Version: {hrms_version}")
+   except AttributeError:
+      print("HRMS application metadata could not be found.")
    if not filters.filter_based_on:
       frappe.throw(_("Please select Filter Based On"))
 
@@ -89,9 +90,6 @@ def execute(filters: Filters | None = None) -> tuple:
       frappe.msgprint(_("No attendance records found for this criteria."),
                       alert=True, indicator="orange")
       return columns, [], None, None
-
-   message = get_message() if not filters.summarized_view else ""
-   chart = get_chart_data(attendance_map, filters)
 
    return columns, data, "", None
 
@@ -150,31 +148,6 @@ def updateDateRange(filters: Filters | None = None) -> Filters:
    return filters
 
 
-def get_message() -> str:
-   message = ""
-   colors = [
-       "green",
-       "red",
-       "orange",
-       "#914EE3",
-       "green",
-       "#3187D8",
-       "#878787",
-       "#878787",
-   ]
-
-   count = 0
-   for status, abbr in status_map.items():
-      message += f"""
-                        <span style='border-left: 2px solid {colors[count]}; padding-right: 12px; padding-left: 5px; margin-right: 3px;'>
-                                {_(status)} - {abbr}
-                        </span>
-                """
-      count += 1
-
-   return message
-
-
 def get_columns(filters: Filters) -> list[dict]:
    columns = []
 
@@ -201,7 +174,7 @@ def get_columns(filters: Filters) -> list[dict]:
          {
             "label": _("Employee"),
             "fieldname": "employee",
-            "fieldtype": "Link",
+            "fieldtype": "Data",
             "options": "Employee",
             "width": 135,
          },
@@ -234,10 +207,10 @@ def get_columns(filters: Filters) -> list[dict]:
                "width": 120,
             },
             {
-               "label": _("Total Overtime"),
+               "label": _("Total Overtime Days"),
                "fieldname": "otdays",
                "fieldtype": "Float",
-               "width": 125,
+               "width": 140,
             },
             {
                "label": _("Unmarked Days"),
@@ -265,8 +238,22 @@ def get_columns(filters: Filters) -> list[dict]:
          ]
       )
    else:
-      columns.append({"label": _("Shift"), "fieldname": "shift",
-                     "fieldtype": "Data", "width": 120})
+      columns.append(
+         {
+            "label": _("Department"),
+            "fieldname": "department",
+            "fieldtype": "Data",
+            "width": 120
+         }
+      )
+      columns.append(
+         {
+            "label": _("Shift"),
+            "fieldname": "shift",
+            "fieldtype": "Data",
+            "width": 120
+         }
+      )
       columns.extend(get_columns_for_days(filters))
 
    return columns
@@ -466,7 +453,7 @@ def get_overtime_records(filters: Filters) -> list[dict]:
    ot_tool = frappe.qb.DocType("Employee Overtime Tool")
    ot_tool_item = frappe.qb.DocType("Employee Overtime Tool Item")
    attendance_date_condition = get_date_condition(
-       ot_tool.date, filters)
+       ot_tool.ot_date, filters)
    log.info("attendance_date_condition = " + str(attendance_date_condition))
    query = (
       frappe.qb.from_(ot_tool_item)
@@ -475,14 +462,16 @@ def get_overtime_records(filters: Filters) -> list[dict]:
       .select(
          ot_tool_item.employee,
          ot_tool_item.employee_name,
+         ot_tool_item.department,
+         ot_tool_item.shift,
          ot_tool_item.othours,
-         ot_tool.date,
+         ot_tool.ot_date,
       )
       .where(attendance_date_condition)
       .where(ot_tool_item.parenttype == "Employee Overtime Tool")
    )
    otRecs = query.run(as_dict=True)
-   #log.info("otRecs = " + str(otRecs))
+   # log.info("otRecs = " + str(otRecs))
    # Maps items to the employee
    # items_map = {ot['employee']: ot for ot in items}
    # Initialize a defaultdict with a list factory
@@ -529,7 +518,7 @@ def get_employee_related_details(filters: Filters) -> tuple[dict, list]:
        )
        .where(Employee.company.isin(filters.companies))
    )
-   print("\n\nfilters = " + str(filters))
+
    if filters.employee:
       query = query.where(Employee.name == filters.employee)
    if filters.department and filters.department != "All Departments":
@@ -565,70 +554,18 @@ def get_employee_related_details(filters: Filters) -> tuple[dict, list]:
 
 
 def get_employee_holiday_map(employee_details: dict, filters: Filters) -> dict[str, list[dict]]:
-   """
-   Builds {employee: [holidays]} for all employees in two queries.
-
-   Query 1 — bulk HLA fetch for all employees + their companies.
-   Query 2 — holidays for only the holiday lists employees are actually assigned to.
-
-   Per-employee lookup after this call is an O(1) dict access.
-   """
+   """Builds {employee: [holidays]} for all employees in two queries: one for assignments, one for holidays"""
    if not employee_details:
       return {}
 
    start_date, end_date = get_date_range_from_filters(filters)
-
-   employees = list(employee_details.keys())
-   companies = list(
-      {d.company for d in employee_details.values() if d.get("company")})
-
-   assigned_holiday_lists = get_assigned_holiday_lists_to_employee_and_company(
-       employees + companies, start_date, end_date
+   employee_holiday_list_ranges = get_holiday_list_ranges_for_employees(
+       {employee: details.get("company")
+        for employee, details in employee_details.items()},
+       start_date,
+       end_date,
    )
-
-   # gaps in employee-level assignments are filled with company-level assignments,
-   employee_hl_ranges = {}
-   for employee, details in employee_details.items():
-      employee_ranges = assigned_holiday_lists.get(employee, [])
-      company_ranges = assigned_holiday_lists.get(details.get("company"), [])
-      ranges = fill_employee_holiday_list_date_gaps_with_company_holiday_list(
-          employee_ranges, company_ranges, start_date, end_date
-      )
-      if ranges:
-         employee_hl_ranges[employee] = ranges
-
-   if not employee_hl_ranges:
-      return {}
-
-   # collect only the HL names employees are actually assigned to
-   used_hl_names = {r["holiday_list"]
-                    for ranges in employee_hl_ranges.values() for r in ranges}
-
-   Holiday = frappe.qb.DocType("Holiday")
-   holiday_rows = (
-       frappe.qb.from_(Holiday)
-       .select(Holiday.parent, Holiday.holiday_date, Holiday.weekly_off)
-       .where(Holiday.parent.isin(list(used_hl_names)))
-       .where(Holiday.holiday_date.between(start_date, end_date))
-   ).run(as_dict=True)
-
-   hl_holidays = {}
-   for h in holiday_rows:
-      hl_holidays.setdefault(h.parent, []).append(h)
-
-   # filter holidays to each employee's effective ranges
-   employee_holiday_map = {}
-   for employee, ranges in employee_hl_ranges.items():
-      holidays = [
-          h
-          for r in ranges
-          for h in hl_holidays.get(r["holiday_list"], [])
-          if r["from_date"] <= getdate(h.holiday_date) <= r["to_date"]
-      ]
-      if holidays:
-         employee_holiday_map[employee] = holidays
-
-   return employee_holiday_map
+   return get_holidays_in_ranges_map(employee_holiday_list_ranges)
 
 
 def get_date_range_from_filters(filters: Filters) -> tuple:
@@ -646,16 +583,33 @@ def get_rows(
         employee_details: dict, filters: Filters, employee_holiday_map: dict, attendance_map: dict
 ) -> list[dict]:
    records = []
-   print("employee_details = " + str(employee_details))
+   # print("employee_details = " + str(employee_details))
    overtime_map = get_overtime_records(filters)
+   print("overtime_map = " + str(overtime_map))
    for employee, details in employee_details.items():
       holidays = employee_holiday_map.get(employee, [])
       otRecs = overtime_map.get(employee, [])
       otValMap = {}
       for overtRec in otRecs:
-         dateKey = overtRec['date'].strftime("%d-%m-%Y")
+         dateKey = overtRec['ot_date'].strftime("%d-%m-%Y")
          print(f"otRecs Key: {dateKey} -> otRecs Value: {overtRec['othours']}")
          otValMap[dateKey] = overtRec['othours']
+         depts = otValMap[employee + "_department"] if employee + \
+             "_department" in otValMap else ""
+         if overtRec['department']:
+            if len(str(depts)) > 0:
+               depts += ", " + str(overtRec['department'])
+            else:
+               depts = str(overtRec['department'])
+         otValMap[employee + "_department"] = depts
+         shifts = otValMap[employee + "_shift"] if employee + \
+             "_shift" in otValMap else ""
+         if overtRec['shift']:
+            if len(str(shifts)) > 0:
+               shifts += ", " + str(overtRec['shift'])
+            else:
+               shifts = str(overtRec['shift'])
+         otValMap[employee + "_shift"] = shifts
          # for key, value in overtRec.items():
          #   print(f"otRecs Key: {key} -> otRecs Value: {value}")
 
@@ -677,7 +631,10 @@ def get_rows(
          leave_summary = get_leave_summary(employee, filters)
          entry_exits_summary = get_entry_exits_summary(employee, filters)
 
-         row = {"employee": employee, "employee_name": details.employee_name}
+         row = {
+            "employee": employee,
+            "employee_name": details.employee_name
+         }
          set_defaults_for_summarized_view(filters, row)
          row.update(attendance)
          row.update(leave_summary)
@@ -708,7 +665,13 @@ def get_rows(
                else:
                   attRec[key] = 0
             attRec.update(
-               {"employee": employee, "employee_name": details.employee_name})
+               {
+                  "employee": employee,
+                  "employee_name": details.employee_name,
+                  "department": otValMap[employee + '_department'] if employee + '_department' in otValMap else None,
+                  "shift": otValMap[employee + '_shift'] if employee + '_shift' in otValMap else None,
+               }
+            )
             log.info("detailed_view rec = " + str(attRec))
             if otExists:
                records.append(attRec)
@@ -921,23 +884,6 @@ def get_entry_exits_summary(employee: str, filters: Filters) -> dict[str, float]
    ).run(as_dict=True)
 
    return entry_exits[0]
-
-
-@frappe.whitelist()
-def get_attendance_years() -> str:
-   """Returns all the years for which attendance records exist"""
-   Attendance = frappe.qb.DocType("Attendance")
-   year_list = (
-       frappe.qb.from_(Attendance).select(
-          Extract("year", Attendance.attendance_date).as_("year")).distinct()
-   ).run(as_dict=True)
-
-   if year_list:
-      year_list.sort(key=lambda d: d.year, reverse=True)
-   else:
-      year_list = [frappe._dict({"year": getdate().year})]
-
-   return "\n".join(cstr(entry.year) for entry in year_list)
 
 
 def get_chart_data(attendance_map: dict, filters: Filters) -> dict:

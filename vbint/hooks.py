@@ -162,6 +162,7 @@ scheduler_events = {
    # 		"vbint.tasks.all"
    # 	],
    "daily": [
+      "vbint.vbint.overtime_monthly_submission.submit_monthly_overtime",
       "vbint.vbint.update_supplier_id.update_supplier_ids"
    ],
    # 	"hourly": [

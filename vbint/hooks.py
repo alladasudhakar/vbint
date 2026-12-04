@@ -138,9 +138,7 @@ app_license = "mit"
 # Hook on document methods and events
 doc_events = {
    "Supplier": {
-      #"autoname": "vbint.vbint.api.supplier_id_generator.generate_supplier_id",
-      "before_save": "vbint.vbint.api.supplier_id_generator.generate_supplier_id"
-      #"on_update": "vbint.vbint.api.supplier_id_generator.update_supplier_id"
+      #"before_save": "vbint.vbint.api.supplier_id_generator.generate_supplier_id"
    }
 }
 # doc_events = {

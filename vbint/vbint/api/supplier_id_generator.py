@@ -1,39 +1,7 @@
 import frappe
 from frappe.model.naming import make_autoname
 from vbint.vbintlog import vbilog as log
-
-
-def get_suplier_id_series(psg: str, gst_prefix: str):
-   sg_prefix = ""
-   num_format = ".####"
-   if "RAW MATERIAL" in psg:
-      sg_prefix = "01"
-      num_format = "1.###"
-   elif "PACKING MATERIAL" in psg:
-      sg_prefix = "02"
-      num_format = "2.###"
-   elif "SEMI FINISHED" in psg:
-      sg_prefix = "03"
-      num_format = "4.###"
-   elif "FISHISHED PRODUCTS" in psg:
-      sg_prefix = "04"
-      num_format = "5.###"
-   elif "MAINTENANCE & SERVICES" in psg:
-      sg_prefix = "05"
-      num_format = "3.###"
-   elif "CONSUMABLES & SPARES" in psg:
-      sg_prefix = "06"
-      num_format = "3.###"
-   elif "CAPITAL GOODS" in psg:
-      sg_prefix = "07"
-      num_format = "3.###"
-   elif "POP" in psg:
-      sg_prefix = "08"
-      num_format = "6.###"
-   else:
-      sg_prefix = "00"
-
-   return f"{gst_prefix}{sg_prefix}{num_format}"
+from vbint.update_supplier_id import get_suplier_id_series
 
 
 @frappe.whitelist()
@@ -77,7 +45,7 @@ def update_supplier_id(doc, method):
       try:
          if not str(doc.name).startswith(gst_prefix):
             parsg = frappe.db.get_value("Supplier Group", doc.supplier_group,
-                                      "parent_supplier_group")
+                                        "parent_supplier_group")
             log.info("parent_supplier_group = " + str(parsg))
             if parsg is not None:
                psg = str(parsg.upper())
@@ -97,7 +65,7 @@ def update_supplier_id(doc, method):
                   new_id=newSupName,
                   original_supplier_name=original_supplier_name,
                   enqueue_after_commit=True
-                  )
+               )
                log.info(f"after frappe.enqueue with parameters")
          return f"Successfully renamed {doc.name}."
 

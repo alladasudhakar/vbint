@@ -2,7 +2,39 @@ import frappe
 from frappe.model.naming import make_autoname
 from frappe.query_builder import DocType
 from vbint.vbintlog import vbilog as log
-from vbint.api.supplier_id_generator import get_suplier_id_series
+
+
+def get_suplier_id_series(psg: str, gst_prefix: str):
+   sg_prefix = ""
+   num_format = ".####"
+   if "RAW MATERIAL" in psg:
+      sg_prefix = "01"
+      num_format = "1.###"
+   elif "PACKING MATERIAL" in psg:
+      sg_prefix = "02"
+      num_format = "2.###"
+   elif "SEMI FINISHED" in psg:
+      sg_prefix = "03"
+      num_format = "4.###"
+   elif "FISHISHED PRODUCTS" in psg:
+      sg_prefix = "04"
+      num_format = "5.###"
+   elif "MAINTENANCE & SERVICES" in psg:
+      sg_prefix = "05"
+      num_format = "3.###"
+   elif "CONSUMABLES & SPARES" in psg:
+      sg_prefix = "06"
+      num_format = "3.###"
+   elif "CAPITAL GOODS" in psg:
+      sg_prefix = "07"
+      num_format = "3.###"
+   elif "POP" in psg:
+      sg_prefix = "08"
+      num_format = "6.###"
+   else:
+      sg_prefix = "00"
+
+   return f"{gst_prefix}{sg_prefix}{num_format}"
 
 
 def update_supplier_ids():

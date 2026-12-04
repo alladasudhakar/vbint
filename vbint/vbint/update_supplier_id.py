@@ -2,6 +2,7 @@ import frappe
 from frappe.model.naming import make_autoname
 from frappe.query_builder import DocType
 from vbint.vbintlog import vbilog as log
+from vbint.api.supplier_id_generator import get_suplier_id_series
 
 
 def update_supplier_ids():
@@ -34,36 +35,9 @@ def update_supplier_ids():
          gst_prefix = rec.gstin.upper()[:2]
          psg = str(rec.parent_supplier_group.upper())
 
-         sg_prefix = ""
-         num_format = ".####"
-         if "RAW MATERIAL" in psg:
-            sg_prefix = "01"
-            num_format = "1.###"
-         elif "PACKING MATERIAL" in psg:
-            sg_prefix = "02"
-            num_format = "2.###"
-         elif "SEMI FINISHED" in psg:
-            sg_prefix = "03"
-            num_format = "4.###"
-         elif "FISHISHED PRODUCTS" in psg:
-            sg_prefix = "04"
-            num_format = "5.###"
-         elif "MAINTENANCE & SERVICES" in psg:
-            sg_prefix = "05"
-            num_format = "3.###"
-         elif "CONSUMABLES & SPARES" in psg:
-            sg_prefix = "06"
-            num_format = "3.###"
-         elif "CAPITAL GOODS" in psg:
-            sg_prefix = "07"
-            num_format = "3.###"
-         elif "POP" in psg:
-            sg_prefix = "08"
-            num_format = "6.###"
-         else:
-            sg_prefix = "00"
          if not str(rec.name).startswith(gst_prefix):
-            naming_series_format = f"{gst_prefix}{sg_prefix}{num_format}"
+            naming_series_format = get_suplier_id_series(
+               psg=psg, gst_prefix=gst_prefix)
             newSupName = make_autoname(naming_series_format)
             log.info("update_supplier_id new_name - " +
                      str(newSupName) + " -- rec.name = " + rec.name)

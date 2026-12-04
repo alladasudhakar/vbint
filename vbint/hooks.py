@@ -136,7 +136,11 @@ app_license = "mit"
 # Document Events
 # ---------------
 # Hook on document methods and events
-
+doc_events = {
+   "Supplier": {
+      #"before_save": "vbint.vbint.api.supplier_id_generator.generate_supplier_id"
+   }
+}
 # doc_events = {
 # 	"*": {
 # 		"on_update": "method",
@@ -149,15 +153,19 @@ app_license = "mit"
 # ---------------
 
 scheduler_events = {
+   #"hourly": [
+   #   "vbint.vbint.overtime_monthly_submission.submit_monthly_overtime"
+   #],
    # 	"all": [
    # 		"vbint.tasks.all"
    # 	],
-   # 	"hourly": [
-   # 		"vbint.tasks.hourly"
-   # 	],
    "daily": [
-     "vbint.vbint.overtime_monthly_submission.submit_monthly_overtime"
+      "vbint.vbint.overtime_monthly_submission.submit_monthly_overtime",
+      "vbint.vbint.update_supplier_id.update_supplier_ids"
    ],
+   # 	"hourly": [
+   # 		"vbint.vbint.overtime_monthly_submission.submit_monthly_overtime"
+   # 	],
    # 	"weekly": [
    # 		"vbint.tasks.weekly"
    # 	],
